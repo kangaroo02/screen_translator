@@ -53,29 +53,32 @@ def image_resize(image, width=None, height=None, inter=cv2.INTER_AREA):
     return resized
 
 
-def negative_film(image):
+def image_filter(image, blue_val=255, green_val=255, red_val=255):
+    if blue_val == 255 and green_val == 255 and red_val == 255:
+        return image
+
     rows = image.shape[0]
     cols = image.shape[1]
 
     for r in range(rows):
         for c in range(cols):
-            image[r, c, 0] = 255 - image[r, c, 0]
-            image[r, c, 1] = 255 - image[r, c, 1]
-            image[r, c, 2] = 255 - image[r, c, 2]
+            if image[r, c, 0] > blue_val or image[r, c, 1] > green_val or image[r, c, 2] > red_val:
+                image[r, c] = (255, 255, 255)
 
     return image
 
 
 start_time = time.time()
-
 while True:
     if on_init_gui:
         gui_base = np.zeros((gui_size_y + gui_size_m, gui_size_x, 3), np.uint8)
         cv2.namedWindow(winname="UserGUI")
-        cv2.createTrackbar("Reverse", "UserGUI", 0, 1, do_nothing)
-        cv2.createTrackbar("Red", "UserGUI", 0, 255, do_nothing)
-        cv2.createTrackbar("Green", "UserGUI", 0, 255, do_nothing)
-        cv2.createTrackbar("Blue", "UserGUI", 0, 255, do_nothing)
+        cv2.createTrackbar("Blue", "UserGUI", 255, 255, do_nothing)
+        cv2.createTrackbar("Green", "UserGUI", 255, 255, do_nothing)
+        cv2.createTrackbar("Red", "UserGUI", 255, 255, do_nothing)
+        cv2.createTrackbar("Threshold", "UserGUI", 125, 255, do_nothing)
+        cv2.createTrackbar("Negative", "UserGUI", 0, 1, do_nothing)
+
         on_init_gui = False
 
     #  get the desktop stream
@@ -84,28 +87,41 @@ while True:
     screenshot = cv2.cvtColor(screenshot, cv2.COLOR_RGB2BGR)  # Convert RGB to BGR
 
     if x1 is not -1:
+        #  get and resize crop_img
         crop_img = screenshot[y1:y2, x1:x2]
-
         crop_img = image_resize(crop_img, width=gui_size_x)
         if crop_img.shape[0] > gui_size_y/2:
             crop_img = image_resize(crop_img, None, height=int(gui_size_y/2))
 
-        reverse_on = cv2.getTrackbarPos('Reverse', 'UserGUI')
-        if reverse_on == 1:
-            crop_img = negative_film(crop_img)
+        #  dealing with the filter
+        # filtered_img = crop_img
+        blue_val = cv2.getTrackbarPos('Blue', 'UserGUI')
+        green_val = cv2.getTrackbarPos('Green', 'UserGUI')
+        red_val = cv2.getTrackbarPos('Red', 'UserGUI')
+        filtered_img = image_filter(crop_img, blue_val, green_val, red_val)
 
-        filtered_img = crop_img
-        # cv2.imshow("crop", crop_img)
+        gray_img = cv2.cvtColor(filtered_img, cv2.COLOR_BGR2GRAY)
+        #  check should the image be negative film
+        negative_on = cv2.getTrackbarPos('Negative', 'UserGUI')
+        threshold_val = cv2.getTrackbarPos('Threshold', 'UserGUI')
+        if negative_on == 0:
+            ret, binary_img = cv2.threshold(gray_img, threshold_val, 255, cv2.THRESH_BINARY)
+        else:
+            ret, binary_img = cv2.threshold(gray_img, threshold_val, 255, cv2.THRESH_BINARY_INV)
+        binary_img_3 = cv2.cvtColor(binary_img, cv2.COLOR_GRAY2BGR)
+
+
+
+
+        #  paste the images to GUI
         gui_base = np.zeros((gui_size_y + gui_size_m, gui_size_x, 3), np.uint8)
-        gui_base[:crop_img.shape[0], :crop_img.shape[1]] = crop_img
-        gui_base[int(gui_size_y / 2) + gui_size_m:int(gui_size_y / 2) + gui_size_m + filtered_img.shape[0],
-        :filtered_img.shape[1]] = filtered_img
-
-
-        cv2.rectangle(screenshot, pt1=(x1, y1), pt2=(x2, y2), color=(0, 0, 200), thickness=3, lineType=cv2.LINE_AA)
-        cv2.imshow("UserGUI", gui_base)
-
+        gui_base[:filtered_img.shape[0], :filtered_img.shape[1]] = filtered_img
+        gui_base[int(gui_size_y / 2) + gui_size_m:int(gui_size_y / 2) + gui_size_m + binary_img_3.shape[0],
+        :binary_img_3.shape[1]] = binary_img_3
+        # cv2.rectangle(screenshot, pt1=(x1, y1), pt2=(x2, y2), color=(0, 0, 200), thickness=3, lineType=cv2.LINE_AA)
         # cv2.imshow('Computer Vision', screenshot)
+        # cv2.imshow("crop", crop_img)
+        cv2.imshow("UserGUI", gui_base)
 
     # print('FPS {}'.format(1 / (time() - start_time)))
 
